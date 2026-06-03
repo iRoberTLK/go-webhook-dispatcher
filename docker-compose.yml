@@ -1,0 +1,17 @@
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - APP_ENV=local
+      - WORKER_COUNT=50
+      - QUEUE_SIZE=10000
+    restart: unless-stopped
+    # Uma vez que você adicionar um banco (Postgres/Redis), você coloca a dependência aqui:
+    # depends_on:
+    #   - db
