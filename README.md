@@ -1,23 +1,24 @@
-🚀 Go Webhook Dispatcher
+# 🚀 Go Webhook Dispatcher
 
-Um microsserviço de alta performance para recebimento e processamento assíncrono de Webhooks (focado em gateways de pagamento como Stone, Bradesco, etc.).
+Um microsserviço de alta performance para recebimento e processamento assíncrono de Webhooks, com foco em integrações com gateways de pagamento (como Stone, Bradesco, etc.).
 
-Construído puramente com a Standard Library do Go para demonstrar o uso avançado de concorrência idiomática, sem a necessidade de dependências pesadas externas (como Redis ou RabbitMQ) para filas simples em memória.
+Construído puramente com a Standard Library do Go para demonstrar o uso avançado de concorrência idiomática, entregando alta performance sem a necessidade de dependências externas pesadas (como Redis ou RabbitMQ) para filas simples em memória.
 
-🧠 Decisões de Arquitetura
+---
 
-Vindo de ecossistemas como PHP/Laravel (onde o processamento assíncrono geralmente exige o setup de um Redis + Horizon/Worker daemon), este projeto demonstra o poder do Go para lidar com I/O intensivo nativamente.
+## 🧠 Decisões de Arquitetura
 
-A arquitetura utiliza o padrão Worker Pool:
+Vindo de ecossistemas como PHP/Laravel — onde o processamento assíncrono geralmente exige a configuração de um Redis aliado a um daemon como o Horizon ou Workers —, este projeto demonstra o poder do Go para lidar com I/O intensivo de forma totalmente nativa.
 
-Fast HTTP Response: O servidor web apenas valida o payload e o coloca em um Buffered Channel seguro para concorrência, retornando 202 Accepted em milissegundos.
+A arquitetura utiliza o padrão **Worker Pool**:
 
-Backpressure: Se o limite da fila for atingido, o sistema rejeita requisições com 429 Too Many Requests, protegendo a memória (OOM).
+* ⚡ **Fast HTTP Response:** O servidor web apenas valida o payload e o coloca em um *Buffered Channel* seguro para concorrência, retornando `202 Accepted` em milissegundos.
+* 🛡️ **Backpressure:** Se o limite da fila for atingido, o sistema rejeita novas requisições com `429 Too Many Requests`, protegendo a memória de estourar (OOM).
+* 🛑 **Graceful Shutdown:** Intercepta sinais do sistema operacional (`SIGTERM`/`SIGINT`) para parar de aceitar novas requisições e aguardar o término do processamento dos workers ativos, garantindo zero perda de dados.
 
-Graceful Shutdown: Intercepta sinais do S.O. (SIGTERM/SIGINT) para parar de aceitar requisições e aguardar o término do processamento dos workers ativos, garantindo zero perda de dados.
+### 📊 Diagrama de Fluxo
 
-Diagrama de Fluxo
-
+```mermaid
 graph TD
     A[Gateway de Pagamento] -->|POST /webhooks/gateway| B(HTTP Handler)
     B -->|Parse & Validação| C{Canal/Fila Cheia?}
@@ -29,67 +30,53 @@ graph TD
     F --> I[Processa Regra de Negócio/Split]
     G --> I
     H --> I
-
-
 ⚙️ Funcionalidades Principais
+[x] Concorrência Segura: Uso extensivo de Goroutines e Channels.
 
-✅ Concorrência Segura: Uso extensivo de Goroutines e Channels.
+[x] Testes Rigorosos: Cobertura de testes unitários com o detector -race ativo para garantir a ausência de Race Conditions.
 
-✅ Testes Rigorosos: Cobertura de testes unitários com o -race detector ativo para garantir a ausência de Race Conditions.
+[x] Multi-stage Docker Build: Imagem final scratch ultra leve e segura (contendo apenas o binário compilado e certificados SSL).
 
-✅ Multi-stage Docker Build: Imagem final scratch ultra leve e segura (apenas o binário e certificados SSL).
-
-✅ Standard Router Go 1.22+: Utiliza as novas capacidades de roteamento nativo do net/http.
+[x] Standard Router Go 1.22+: Utiliza as novas capacidades de roteamento nativo do pacote net/http.
 
 🚀 Como Executar
-
 Opção 1: Usando Docker (Recomendado)
+O projeto já conta com um Dockerfile otimizado e um docker-compose.yml para facilitar o ambiente.
 
-O projeto já conta com um Dockerfile otimizado e um docker-compose.yml.
-
+Bash
 # Subir o microsserviço em background
 docker-compose up -d --build
 
 # Acompanhar os logs
 docker-compose logs -f app
-
-
 Opção 2: Localmente via Go
-
+Bash
 # Baixar dependências
 go mod tidy
 
 # Iniciar o servidor
 go run cmd/server/main.go
-
-
 🧪 Como Testar
+Para enviar um evento simulando um webhook de um gateway de pagamento, utilize um dos comandos abaixo de acordo com seu terminal:
 
-Para enviar um evento simulando um gateway de pagamento (no Windows, use o PowerShell):
+No Windows (PowerShell):
 
+PowerShell
 Invoke-RestMethod -Uri http://localhost:8080/webhooks/gateway -Method POST -Headers @{"Content-Type"="application/json"} -Body '{"event_id": "stone_tx_12345", "type": "payment.approved"}'
+No Linux / Mac / Git Bash:
 
-
-No Linux/Mac/Git Bash:
-
+Bash
 curl -X POST http://localhost:8080/webhooks/gateway \
      -H "Content-Type: application/json" \
      -d '{"event_id": "stone_tx_12345", "type": "payment.approved"}'
-
-
 Rodando a Suíte de QA (Testes)
+Para rodar os testes unitários do motor de concorrência garantindo a varredura contra falhas de memória e condições de corrida:
 
-Para rodar os testes unitários do motor de concorrência com o detector de falhas de memória:
-
+Bash
 go test -v -race ./...
-
-
 🗺️ Roadmap e Próximos Passos
+[ ] Implementar validação de assinatura HMAC (Segurança padrão de Gateways).
 
-[ ] Implementar validação de assinatura HMAC (Segurança de Gateways).
+[ ] Adicionar persistência de dados em banco (PostgreSQL via pgx).
 
-[ ] Adicionar persistência em banco de dados (PostgreSQL via pgx).
-
-[ ] Criação de uma Dead Letter Queue (DLQ) para eventos com falha.
-
-Criado por [Seu Nome/iRoberTLK] - Desenvolvedor Full Stack & QA / Especializando-se em Go.
+[ ] Criação de uma Dead Letter Queue (DLQ) para reprocessamento de eventos com falha.
