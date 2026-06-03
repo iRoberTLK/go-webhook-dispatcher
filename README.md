@@ -104,6 +104,6 @@ go test -v -race ./...
 ---
 
 <p align="center">
-  Criado por <b>[Seu Nome/iRoberTLK]</b><br>
-  Desenvolvedor Full Stack & QA | Especializando-se em Go
+  Criado por <b>[Roberval Molina/iRoberTLK]</b><br>
+  Desenvolvedor Full Stack
 </p>
