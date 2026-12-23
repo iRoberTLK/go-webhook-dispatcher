@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 
@@ -22,13 +23,20 @@ func NewWebhookHandler(d *dispatcher.Dispatcher) *WebhookHandler {
 
 // HandleIncomingWebhook é o endpoint que recebe POSTs do Gateway de Pagamento.
 func (h *WebhookHandler) HandleIncomingWebhook(w http.ResponseWriter, r *http.Request) {
-	// Lemos o corpo da requisição (Payload)
+	// Lemos o corpo com teto de 1 MiB: backpressure também vale para o
+	// tamanho do payload, não só para a fila.
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	defer r.Body.Close()
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			http.Error(w, `{"error": "payload excede o limite de 1 MiB"}`, http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, `{"error": "falha ao ler o corpo da requisição"}`, http.StatusBadRequest)
 		return
 	}
-	defer r.Body.Close()
 
 	// Parse rápido (apenas para extrair o ID e Tipo para o nosso Worker)
 	// Em um cenário real, você extrairia a assinatura criptográfica (HMAC) do header aqui.
@@ -60,6 +68,7 @@ func (h *WebhookHandler) HandleIncomingWebhook(w http.ResponseWriter, r *http.Re
 
 	// Retorna sucesso para o Gateway imediatamente (Fast Response Time)
 	// O processamento real ocorrerá em background pelos workers.
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted) // 202 Accepted é o padrão semântico para processamento assíncrono
 	w.Write([]byte(`{"status": "queued"}`))
 }
