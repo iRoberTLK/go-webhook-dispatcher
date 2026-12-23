@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -20,6 +21,9 @@ type Dispatcher struct {
 	workerCount int
 	jobQueue    chan WebhookEvent
 	wg          sync.WaitGroup
+	stopped     atomic.Bool
+	mu          sync.RWMutex // protege o fechamento do canal contra Dispatch concorrente
+	stopOnce    sync.Once
 	// Processor é uma função injetável para facilitar mocks nos testes de QA
 	Processor func(ctx context.Context, event WebhookEvent) error
 }
@@ -27,6 +31,12 @@ type Dispatcher struct {
 // New cria uma nova instância do Dispatcher.
 // maxQueueSize define o limite da nossa fila em memória antes de aplicar backpressure.
 func New(workerCount int, maxQueueSize int) *Dispatcher {
+	if workerCount <= 0 {
+		workerCount = 1
+	}
+	if maxQueueSize < 0 {
+		maxQueueSize = 0
+	}
 	return &Dispatcher{
 		workerCount: workerCount,
 		jobQueue:    make(chan WebhookEvent, maxQueueSize),
@@ -45,6 +55,11 @@ func (d *Dispatcher) Start(ctx context.Context) {
 
 // Dispatch tenta colocar um evento na fila. Retorna erro se a fila estiver cheia (Backpressure).
 func (d *Dispatcher) Dispatch(event WebhookEvent) error {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if d.stopped.Load() {
+		return errors.New("dispatcher encerrado")
+	}
 	select {
 	case d.jobQueue <- event:
 		return nil
@@ -60,8 +75,13 @@ func (d *Dispatcher) Stop() {
 	fmt.Println("[Dispatcher] Sinal de parada recebido. Fechando fila e aguardando workers...")
 
 	// Fechar o canal faz com que o loop 'range d.jobQueue' dos workers termine
-	// assim que o canal esvaziar.
-	close(d.jobQueue)
+	// assim que o canal esvaziar. sync.Once torna Stop idempotente.
+	d.stopOnce.Do(func() {
+		d.mu.Lock()
+		d.stopped.Store(true)
+		close(d.jobQueue)
+		d.mu.Unlock()
+	})
 
 	// Aguarda todos os workers chamarem d.wg.Done()
 	d.wg.Wait()

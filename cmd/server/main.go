@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -15,10 +16,11 @@ import (
 )
 
 func main() {
-	// 1. Configurações base (em um app real, viriam de variáveis de ambiente via os.Getenv)
-	workerCount := 50
-	queueSize := 10000
-	port := ":8080"
+	// 1. Configurações via variáveis de ambiente, com defaults sensatos
+	workerCount := envInt("WORKER_COUNT", 50)
+	queueSize := envInt("QUEUE_SIZE", 10000)
+	port := ":" + envOr("PORT", "8080")
+	log.Printf("Config: workers=%d queue=%d port=%s", workerCount, queueSize, port)
 
 	// 2. Inicializa o Core Dispatcher
 	disp := dispatcher.New(workerCount, queueSize)
@@ -86,5 +88,27 @@ func main() {
 	// Para a fila de webhooks e aguarda os workers terminarem o processamento pendente
 	disp.Stop()
 
-	log.Println("Sistema encerrado com sucesso. Nenhum evento foi perdido.")
+	log.Println("Sistema encerrado com sucesso. Fila drenada antes do desligamento.")
+}
+
+// envOr retorna a variável de ambiente ou o default se ela estiver vazia.
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+// envInt lê um inteiro positivo do ambiente; valor inválido cai no default.
+func envInt(key string, fallback int) int {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		log.Printf("Valor inválido para %s=%q, usando default %d", key, v, fallback)
+		return fallback
+	}
+	return n
 }

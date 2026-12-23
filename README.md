@@ -1,27 +1,55 @@
-# 🚀 Go Webhook Dispatcher
+# Go Webhook Dispatcher
 
-Um microsserviço de alta performance para recebimento e processamento assíncrono de Webhooks, com foco em integrações com gateways de pagamento (como Stone, Bradesco, etc.).
+[![CI](https://github.com/iRoberTLK/go-webhook-dispatcher/actions/workflows/test.yml/badge.svg)](https://github.com/iRoberTLK/go-webhook-dispatcher/actions/workflows/test.yml)
+[![Go](https://img.shields.io/badge/Go-1.22+-00ADD8?logo=go&logoColor=white)](https://go.dev)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Construído puramente com a Standard Library do Go para demonstrar o uso avançado de concorrência idiomática, entregando alta performance sem a necessidade de dependências externas pesadas (como Redis ou RabbitMQ) para filas simples em memória.
+> **EN:** Async webhook dispatcher in pure Go stdlib — worker pool over a buffered
+> channel, backpressure (HTTP 429 when the queue is full) and graceful shutdown
+> that drains the queue. No Redis, no RabbitMQ, no dependencies. Built for
+> payment-gateway webhooks; race-detector tested.
 
----
+Microsserviço para recebimento e processamento assíncrono de webhooks, com foco em gateways de pagamento (Stone, Pagar.me, Bradesco). Só Standard Library do Go: concorrência idiomática sem Redis/RabbitMQ para filas simples em memória.
 
-## 🧠 Decisões de Arquitetura
+## Quickstart
 
-Vindo de ecossistemas como PHP/Laravel — onde o processamento assíncrono geralmente exige a configuração de um Redis aliado a um daemon como o Horizon ou Workers —, este projeto demonstra o poder do Go para lidar com I/O intensivo de forma totalmente nativa.
+```bash
+docker compose up -d --build
 
-A arquitetura utiliza o padrão **Worker Pool**:
+curl -i -X POST http://localhost:8080/webhooks/gateway \
+  -H "Content-Type: application/json" \
+  -d '{"event_id":"stone_tx_12345","type":"payment.approved"}'
+# HTTP/1.1 202 Accepted
+# {"status": "queued"}
 
-* ⚡ **Fast HTTP Response:** O servidor web apenas valida o payload e o coloca em um *Buffered Channel* seguro para concorrência, retornando `202 Accepted` em milissegundos.
-* 🛡️ **Backpressure:** Se o limite da fila for atingido, o sistema rejeita novas requisições com `429 Too Many Requests`, protegendo a memória de estourar (OOM).
-* 🛑 **Graceful Shutdown:** Intercepta sinais do sistema operacional (`SIGTERM`/`SIGINT`) para parar de aceitar novas requisições e aguardar o término do processamento dos workers ativos, garantindo zero perda de dados.
+curl http://localhost:8080/health
+# {"status":"up"}
+```
 
-### 📊 Diagrama de Fluxo
+Sem Docker: `go run ./cmd/server`
+
+## Configuração
+
+| Variável       | Default | Descrição                     |
+| -------------- | ------- | ----------------------------- |
+| `WORKER_COUNT` | `50`    | Workers consumindo a fila     |
+| `QUEUE_SIZE`   | `10000` | Capacidade da fila em memória |
+| `PORT`         | `8080`  | Porta HTTP                    |
+
+Payload acima de **1 MiB** = `413`. Fila cheia = `429` (backpressure), para o gateway reenviar depois.
+
+## Decisões de arquitetura
+
+Vindo de PHP/Laravel (Redis + Horizon para async), aqui o Go resolve nativamente com **Worker Pool**:
+
+* ⚡ **Fast HTTP Response:** handler valida, enfileira num *Buffered Channel* e retorna `202` em milissegundos.
+* 🛡️ **Backpressure:** fila cheia = `429`, protegendo a memória (OOM).
+* 🛑 **Graceful Shutdown:** `SIGTERM`/`SIGINT` para de aceitar requisições, drena a fila e aguarda os workers.
 
 ```mermaid
 graph TD
     A[Gateway de Pagamento] -->|POST /webhooks/gateway| B(HTTP Handler)
-    B -->|Parse & Validação| C{Canal/Fila Cheia?}
+    B -->|Parse & Validação| C{Fila Cheia?}
     C -->|Sim| D[Retorna HTTP 429]
     C -->|Não| E[(Buffered Channel)]
     E --> F[Worker 1]
@@ -32,78 +60,35 @@ graph TD
     H --> I
 ```
 
----
+## Funcionalidades
 
-## ⚙️ Funcionalidades Principais
+- [x] Goroutines + channels, `Stop` idempotente e protegido contra `Dispatch` concorrente
+- [x] Testes de dispatcher e handler (202/400/413/429) com `-race` no CI
+- [x] Docker multi-stage, imagem final `scratch`
+- [x] Roteador nativo `net/http` (Go 1.22+)
+- [x] Configuração por variáveis de ambiente
 
-- [x] **Concorrência Segura:** Uso extensivo de *Goroutines* e *Channels*.
-- [x] **Testes Rigorosos:** Cobertura de testes unitários com o detector `-race` ativo para garantir a ausência de *Race Conditions*.
-- [x] **Multi-stage Docker Build:** Imagem final `scratch` ultra leve e segura (contendo apenas o binário compilado e certificados SSL).
-- [x] **Standard Router Go 1.22+:** Utiliza as novas capacidades de roteamento nativo do pacote `net/http`.
-
----
-
-## 🚀 Como Executar
-
-### Opção 1: Usando Docker (Recomendado)
-
-O projeto já conta com um `Dockerfile` otimizado e um `docker-compose.yml` para facilitar o ambiente.
+## Testes
 
 ```bash
-# Subir o microsserviço em background
-docker-compose up -d --build
-
-# Acompanhar os logs
-docker-compose logs -f app
-```
-
-### Opção 2: Localmente via Go
-
-```bash
-# Baixar dependências
-go mod tidy
-
-# Iniciar o servidor
-go run cmd/server/main.go
-```
-
----
-
-## 🧪 Como Testar
-
-Para enviar um evento simulando um webhook de um gateway de pagamento, utilize um dos comandos abaixo de acordo com seu terminal:
-
-**No Windows (PowerShell):**
-```powershell
-Invoke-RestMethod -Uri http://localhost:8080/webhooks/gateway -Method POST -Headers @{"Content-Type"="application/json"} -Body '{"event_id": "stone_tx_12345", "type": "payment.approved"}'
-```
-
-**No Linux / Mac / Git Bash:**
-```bash
-curl -X POST http://localhost:8080/webhooks/gateway \
-     -H "Content-Type: application/json" \
-     -d '{"event_id": "stone_tx_12345", "type": "payment.approved"}'
-```
-
-### Rodando a Suíte de QA (Testes)
-
-Para rodar os testes unitários do motor de concorrência garantindo a varredura contra falhas de memória e condições de corrida:
-
-```bash
+go vet ./...
 go test -v -race ./...
 ```
 
----
+## ⚠️ Limitações conhecidas
 
-## 🗺️ Roadmap e Próximos Passos
+Ponto de partida, não fila durável:
 
-- [ ] Implementar validação de assinatura HMAC (Segurança padrão de Gateways).
-- [ ] Adicionar persistência de dados em banco (PostgreSQL via `pgx`).
-- [ ] Criação de uma *Dead Letter Queue* (DLQ) para reprocessamento de eventos com falha.
+- Fila **em memória**: crash perde eventos enfileirados. Graceful shutdown drena num desligamento normal, mas não substitui persistência.
+- Sem validação de assinatura **HMAC** ainda — não exponha publicamente sem isso ou um proxy que valide.
+- Sem retry/DLQ: erro no `Processor` é logado e o evento, descartado.
 
----
+## Roadmap
 
-<p align="center">
-  Criado por <b>[Roberval Molina/iRoberTLK]</b><br>
-  Desenvolvedor Full Stack
-</p>
+- [ ] Validação de assinatura HMAC
+- [ ] Persistência opcional (PostgreSQL via `pgx`)
+- [ ] DLQ com retry e backoff
+
+## Licença
+
+[MIT](LICENSE) © Roberval Molina
